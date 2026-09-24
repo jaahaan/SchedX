@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "396373299120",
+    "project_id": "schedx-5a65f",
+    "storage_bucket": "schedx-5a65f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:396373299120:android:bd19a48dae310d16be5075",
+        "android_client_info": {
+          "package_name": "com.example.schedx"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBdT6BBiVHup-_zhWjC-mAe0yGYWDM8GDo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
