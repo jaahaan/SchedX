@@ -5,7 +5,5 @@ snackBar(context, content) {
 }
 
 var buttonStyle = ElevatedButton.styleFrom(
-  // backgroundColor: Colors.white,
-  foregroundColor: Colors.blueGrey,
   minimumSize: Size(double.infinity, 50),
 );

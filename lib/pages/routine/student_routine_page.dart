@@ -9,36 +9,42 @@ import 'package:schedx/utils/service.dart';
 import 'package:schedx/widgets/input_field.dart';
 import 'package:schedx/widgets/reuseable_widget.dart';
 
-class RoutinePage extends StatefulWidget {
-  const RoutinePage({super.key});
+class StudentRoutinePage extends StatefulWidget {
+  const StudentRoutinePage({super.key});
 
   @override
-  State<RoutinePage> createState() => _RoutinePageState();
+  State<StudentRoutinePage> createState() => _StudentRoutinePageState();
 }
 
-class _RoutinePageState extends State<RoutinePage> {
+class _StudentRoutinePageState extends State<StudentRoutinePage> {
   final _repaintKey = GlobalKey();
   final _formKey = GlobalKey<FormState>();
   final _linkController = TextEditingController();
-  final _initialController = TextEditingController();
+  final _batchController = TextEditingController();
+  final _sectionController = TextEditingController();
 
   List timetable = [];
   Map<String, Map<dynamic, dynamic>> routineList = {};
   bool _isLoading = false;
   bool _isDownloading = false;
 
-  String initial = "";
+  String batch = "";
+  String section = "";
   Future<void> _readAllSheets() async {
     setState(() => _isLoading = true);
 
-    initial = "";
+    batch = "";
+    section = "";
     routineList = {};
     timetable = [];
     final url = _linkController.text.trim();
-    initial = _initialController.text.trim();
+    batch = _batchController.text.trim();
+    section = _sectionController.text.trim();
+
     // final url =
-    //     "https://docs.google.com/spreadsheets/d/1dFoeP5-5xms_hS6aLFaw-6nEQclCrGv5e_W0jpH4CaI/edit?usp=drivesdk";
-    // initial = "NJN";
+    //     "https://docs.google.com/spreadsheets/d/1jjOmSUg3U_uyzM0mtaj1FldEOD1nNeMCAhybEiQTW3M/edit?gid=447521283#gid=447521283";
+    // batch = "63";
+    // section = "B";
     String sheetId = url.split("/")[5];
 
     // 1. Get spreadsheet info (list of all sheets)
@@ -47,8 +53,7 @@ class _RoutinePageState extends State<RoutinePage> {
     final metaResponse = await http.get(Uri.parse(metaUrl));
 
     if (metaResponse.statusCode != 200) {
-      mySnackBar(context, "Failed to get sheet list");
-      // print("Failed to get sheet list");
+      print("Failed to get sheet list");
       return;
     }
 
@@ -80,55 +85,57 @@ class _RoutinePageState extends State<RoutinePage> {
           if (timetable.isEmpty) {
             timetable = ["Days", ...rows[1].sublist(3, rows[1].length - 1)];
           }
-          print(timetable.length);
-
-          Map a = {};
+          Map<int, String> dayRoutine = {};
 
           for (int i = 0; i < rows.length; i++) {
-            // print("inside loop");
-            final row = rows[i] as List<dynamic>;
-            // print(row);
+            final row = rows[i];
 
-            for (int j = 0; j < row.length; j++) {
-              if (row[j].toString().contains(initial)) {
-                final value =
-                    row[j]
-                        .toString()
-                        .split(' ')
-                        .map((e) => e.trim())
-                        .where((e) => e.isNotEmpty)
-                        .toList();
-                // print(value);
-                final first = rows[i][1];
-                final second = rows[i][2];
-                final isEmpty =
-                    first.toString().isEmpty && second.toString().isEmpty;
+            if (row.length < 3) continue;
 
-                final text =
-                    isEmpty
-                        ? initial
-                        : "$first $second\n${value[0]}\n${value[1]}\n${value[2]}";
+            final sheetBatch = row[1]?.toString().trim();
+            final sheetSection = row[2]?.toString().trim().toUpperCase();
 
-                final key =
-                    (sheetName == validDays[5] && j > 5) ? j - 1 : j - 2;
+            if (sheetBatch == batch && sectionMatch(sheetSection!, section)) {
+              // j starts from 3 → class periods
+              for (int j = 3; j < row.length; j++) {
+                final cell = row[j]
+                    .toString()
+                    .split(' ')
+                    .map((e) => e.trim())
+                    .where((e) => e.isNotEmpty)
+                    .toList()
+                    .join(' ');
 
-                a[key] = text;
+                if (cell.isNotEmpty) {
+                  final key =
+                      (sheetName == validDays[5] && j > 5) ? j - 1 : j - 2;
+
+                  dayRoutine[key] = cell.replaceAll(' ', '\n');
+                }
+                // print(dayRoutine);
               }
+
+              break; // one match per sheet only
             }
           }
 
-          routineList[sheetName] = a;
+          routineList[sheetName] = dayRoutine;
 
           // print(routineList);
         }
       }
-      timetable = timetable.map((e) => e.replaceAll('-', '-\n')).toList();
+      timetable = timetable.map((e) => e.replaceAll('-', ' -\n')).toList();
     } catch (e) {
       setState(() => _isLoading = false);
       mySnackBar(context, e.toString());
     } finally {
       setState(() => _isLoading = false);
     }
+    // print(timetable);
+  }
+
+  bool sectionMatch(String sheetSection, String userSection) {
+    return sheetSection.split('+').contains(userSection);
   }
 
   Widget routineTable() {
@@ -144,7 +151,7 @@ class _RoutinePageState extends State<RoutinePage> {
               color: Colors.blueGrey,
               child: Center(
                 child: Text(
-                  "$initial's Routine",
+                  "Routine $batch $section",
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
@@ -196,7 +203,11 @@ class _RoutinePageState extends State<RoutinePage> {
                       cells.add(
                         DataCell(
                           Center(
-                            child: Text(text, textAlign: TextAlign.center),
+                            child: Text(
+                              text,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.black),
+                            ),
                           ),
                         ),
                       );
@@ -225,7 +236,6 @@ class _RoutinePageState extends State<RoutinePage> {
                   SizedBox(
                     width: double.infinity,
                     child: Card(
-                      color: Colors.blueGrey[100],
                       child: Padding(
                         padding: const EdgeInsets.all(15.0),
                         child: Form(
@@ -234,7 +244,7 @@ class _RoutinePageState extends State<RoutinePage> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text(
-                                "Generate Faculty Routine",
+                                "Generate Student Routine",
                                 style: TextStyle(
                                   fontSize: 22,
                                   fontWeight: FontWeight.bold,
@@ -242,16 +252,29 @@ class _RoutinePageState extends State<RoutinePage> {
                               ),
                               const SizedBox(height: 20),
                               InputField(
-                                controller: _initialController,
-                                keyboardType: TextInputType.text,
-                                hint: "Enter your initial",
-                                label: "Faculty Initial",
+                                controller: _batchController,
+                                keyboardType: TextInputType.number,
+                                hint: "Enter your Batch",
+                                label: "Batch",
                                 validator: (value) {
                                   if (value.isEmpty) {
                                     return "Field is Empty!!";
                                   }
                                 },
-                                icon: Icons.person,
+                                icon: Icons.numbers,
+                              ),
+                              const SizedBox(height: 20),
+                              InputField(
+                                controller: _sectionController,
+                                keyboardType: TextInputType.text,
+                                hint: "Enter your Section",
+                                label: "Section",
+                                validator: (value) {
+                                  if (value.isEmpty) {
+                                    return "Field is Empty!!";
+                                  }
+                                },
+                                icon: Icons.abc,
                               ),
                               const SizedBox(height: 20),
                               InputField(
@@ -307,8 +330,11 @@ class _RoutinePageState extends State<RoutinePage> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             ElevatedButton.icon(
-                              icon: const Icon(Icons.download),
-                              label: const Text("Image"),
+                              icon: const Icon(Icons.save_alt_outlined),
+                              label: const Text(
+                                "Image",
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.blueGrey,
                                 foregroundColor: Colors.white,
@@ -321,8 +347,11 @@ class _RoutinePageState extends State<RoutinePage> {
                             ),
                             const SizedBox(width: 20),
                             ElevatedButton.icon(
-                              icon: const Icon(Icons.download),
-                              label: const Text("PDF"),
+                              icon: const Icon(Icons.picture_as_pdf_outlined),
+                              label: const Text(
+                                "PDF",
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
                               style: ElevatedButton.styleFrom(
                                 foregroundColor: Colors.blueGrey,
                                 minimumSize: Size(120, 40),
@@ -358,7 +387,7 @@ class _RoutinePageState extends State<RoutinePage> {
       final bytes = await captureWidget(_repaintKey);
       await _channel.invokeMethod('saveImage', {
         "bytes": bytes,
-        "initials": initial,
+        "initials": batch + section,
       });
 
       if (mounted) {
@@ -375,6 +404,7 @@ class _RoutinePageState extends State<RoutinePage> {
 
   Future<void> savePdf() async {
     setState(() => _isDownloading = true);
+
     final imageBytes = await captureWidget(_repaintKey);
     final pdf = pw.Document();
     final pdfImage = pw.MemoryImage(imageBytes);
@@ -388,7 +418,7 @@ class _RoutinePageState extends State<RoutinePage> {
       return;
     }
     final file = File(
-      "$path/routine_${initial}_${DateTime.now().microsecondsSinceEpoch}.pdf",
+      "$path/routine_$batch$section${DateTime.now().microsecondsSinceEpoch}.pdf",
     );
     await file.writeAsBytes(await pdf.save());
     setState(() => _isDownloading = false);

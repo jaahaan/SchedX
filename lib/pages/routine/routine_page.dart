@@ -1,25 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:schedx/pages/faculty_day_off.dart';
-import 'package:schedx/pages/student_day_off.dart';
+import 'package:schedx/pages/routine/faculty_routine_page.dart';
+import 'package:schedx/pages/routine/student_routine_page.dart';
 
-class DayOffPage extends StatefulWidget {
-  const DayOffPage({super.key});
+class RoutinePage extends StatefulWidget {
+  const RoutinePage({super.key});
 
   @override
-  State<DayOffPage> createState() => _DayOffPageState();
+  State<RoutinePage> createState() => _RoutinePageState();
 }
 
-class _DayOffPageState extends State<DayOffPage> {
+class _RoutinePageState extends State<RoutinePage> {
   int _currentIndex = 0;
-  final _pages = [FacultyDayOff(), StudentDayOff()];
+  final _pages = [FacultyRoutinePage(), StudentRoutinePage()];
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.blueGrey,
-        foregroundColor: Colors.white,
-        title: Text("Day Off"),
-      ),
+      appBar: AppBar(title: Text("Routine")),
 
       body: _pages[_currentIndex],
       bottomNavigationBar: BottomNavigationBar(

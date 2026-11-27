@@ -42,7 +42,7 @@ class _CseFacultyInfoState extends State<CseFacultyInfo> {
       String sheetName = sheet['properties']['title'];
 
       if (sheetName == "Teacher Information") {
-        print("Sheet: $sheetName");
+        // print("Sheet: $sheetName");
 
         // 3. Read values from this sheet
         final dataUrl =
@@ -68,9 +68,9 @@ class _CseFacultyInfoState extends State<CseFacultyInfo> {
         }
         tableHeader = facultyData[2];
         tableHeader.removeRange(0, 2);
-        print(tableHeader);
+        // print(tableHeader);
         facultyData.removeRange(0, 3);
-        print(facultyData);
+        // print(facultyData);
         filteredTeachers = List.from(facultyData);
       }
     }

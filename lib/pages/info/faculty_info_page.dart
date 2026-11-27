@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:schedx/pages/cse_faculty_info.dart';
-import 'package:schedx/pages/ged_faculty_info.dart';
+import 'package:schedx/pages/info/cse_faculty_info.dart';
+import 'package:schedx/pages/info/ged_faculty_info.dart';
 
 class FacultyInfoPage extends StatefulWidget {
   const FacultyInfoPage({super.key});
@@ -15,11 +15,7 @@ class _FacultyInfoPageState extends State<FacultyInfoPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.blueGrey,
-        foregroundColor: Colors.white,
-        title: Text("Faculty Information"),
-      ),
+      appBar: AppBar(title: Text("Faculty Information")),
 
       body: _pages[_currentIndex],
       bottomNavigationBar: BottomNavigationBar(
