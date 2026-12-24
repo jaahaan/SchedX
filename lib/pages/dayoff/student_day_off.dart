@@ -18,6 +18,7 @@ class _StudentDayOffState extends State<StudentDayOff> {
   Future<void> _readInfoSheet() async {
     setState(() => _isLoading = true);
     List facultyData = [];
+    final sheetUrl = await getSheetUrl();
 
     String sheetId = sheetUrl.split("/")[5];
     final metaUrl =
@@ -39,7 +40,7 @@ class _StudentDayOffState extends State<StudentDayOff> {
       String sheetName = sheet['properties']['title'];
 
       if (sheetName == "Student Day Off") {
-        print("Sheet: $sheetName");
+        // print("Sheet: $sheetName");
 
         // 3. Read values from this sheet
         final dataUrl =
@@ -56,7 +57,7 @@ class _StudentDayOffState extends State<StudentDayOff> {
         if (facultyData.isEmpty) {
           facultyData = data['values'] ?? [];
         }
-        print(facultyData);
+        // print(facultyData);
         for (var row in facultyData) {
           // Skip invalid rows
           if (row.length < 9) continue;
@@ -96,7 +97,7 @@ class _StudentDayOffState extends State<StudentDayOff> {
       }
     }
     studentOffDays.removeAt(0);
-    print(studentOffDays);
+    // print(studentOffDays);
     setState(() => _isLoading = false);
   }
 

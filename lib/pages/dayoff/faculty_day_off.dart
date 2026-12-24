@@ -18,6 +18,8 @@ class _FacultyDayOffState extends State<FacultyDayOff> {
   Future<void> _readInfoSheet() async {
     setState(() => _isLoading = true);
     List facultyData = [];
+    final sheetUrl = await getSheetUrl();
+
     String sheetId = sheetUrl.split("/")[5];
     final metaUrl =
         "https://sheets.googleapis.com/v4/spreadsheets/$sheetId?key=$apiKey";

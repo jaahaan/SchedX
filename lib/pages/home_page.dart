@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:schedx/pages/dayoff/day_off_page.dart';
 import 'package:schedx/pages/info/faculty_info_page.dart';
 import 'package:schedx/pages/routine/routine_page.dart';
+import 'package:schedx/pages/saved_routine_page.dart';
 import 'package:schedx/widgets/menu_card.dart';
 import 'package:schedx/widgets/navigation_widget.dart';
 
@@ -96,6 +97,20 @@ class _HomePageState extends State<HomePage> {
                           context: context,
                           title: 'Day Off',
                           icon: Icons.event_available_outlined,
+                        ),
+                        menuCard(
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => SavedRoutinePage(),
+                              ),
+                            );
+                          },
+                          context: context,
+
+                          title: 'Saved Routines',
+                          icon: Icons.book,
                         ),
                         // menuCard(
                         //   onTap: () {

@@ -25,6 +25,9 @@ class _GedFacultyInfoState extends State<GedFacultyInfo> {
     tableHeader.clear();
 
     try {
+      final sheetUrl = await getTeacherUrl();
+      // final sheetUrl =
+      //     "https://docs.google.com/spreadsheets/d/1fT7dgQYMCrY1wSUzNsQ0JEFtN9KOMImKHU1sI5j-oEE/edit?gid=1731439085#gid=1731439085";
       final sheetId = sheetUrl.split('/')[5];
 
       final url =

@@ -22,6 +22,10 @@ class _CseFacultyInfoState extends State<CseFacultyInfo> {
     setState(() => _isLoading = true);
     facultyData = [];
     tableHeader = [];
+    final sheetUrl = await getTeacherUrl();
+    // final sheetUrl =
+    //     "https://docs.google.com/spreadsheets/d/1fT7dgQYMCrY1wSUzNsQ0JEFtN9KOMImKHU1sI5j-oEE/edit?gid=1731439085#gid=1731439085";
+
     String sheetId = sheetUrl.split("/")[5];
     final metaUrl =
         "https://sheets.googleapis.com/v4/spreadsheets/$sheetId?key=$apiKey";

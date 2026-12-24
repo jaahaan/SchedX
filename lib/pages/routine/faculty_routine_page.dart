@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:pdf/widgets.dart' as pw;
+import 'package:schedx/utils/saved_routine_service.dart';
 import 'package:schedx/utils/service.dart';
 import 'package:schedx/widgets/input_field.dart';
 import 'package:schedx/widgets/reuseable_widget.dart';
@@ -21,6 +22,11 @@ class _FacultyRoutinePageState extends State<FacultyRoutinePage> {
   final _formKey = GlobalKey<FormState>();
   final _linkController = TextEditingController();
   final _initialController = TextEditingController();
+  bool _isSaved = false;
+  bool _isSaving = false;
+  String _routineSourceUrl = '';
+
+  final _savedRoutineService = SavedRoutineService.instance;
 
   List timetable = [];
   Map<String, Map<dynamic, dynamic>> routineList = {};
@@ -28,107 +34,315 @@ class _FacultyRoutinePageState extends State<FacultyRoutinePage> {
   bool _isDownloading = false;
 
   String initial = "";
-  Future<void> _readAllSheets() async {
-    setState(() => _isLoading = true);
 
-    initial = "";
-    routineList = {};
-    timetable = [];
-    final url = _linkController.text.trim();
-    initial = _initialController.text.trim();
-    // final url =
-    //     "https://docs.google.com/spreadsheets/d/1dFoeP5-5xms_hS6aLFaw-6nEQclCrGv5e_W0jpH4CaI/edit?usp=drivesdk";
-    // https://docs.google.com/spreadsheets/d/1r8qX4NBU3cW2lK_MCBx3fwDzOuRpyuba/edit?gid=1902904361#gid=1902904361
-    // initial = "NJN";
-    String sheetId = url.split("/")[5];
+  @override
+  void initState() {
+    super.initState();
+    _savedRoutineService.changes.addListener(_onSavedRoutinesChanged);
+  }
 
-    // 1. Get spreadsheet info (list of all sheets)
-    final metaUrl =
-        "https://sheets.googleapis.com/v4/spreadsheets/$sheetId?key=$apiKey";
-    final metaResponse = await http.get(Uri.parse(metaUrl));
+  @override
+  void dispose() {
+    _savedRoutineService.changes.removeListener(_onSavedRoutinesChanged);
+    _linkController.dispose();
+    _initialController.dispose();
+    super.dispose();
+  }
 
-    if (metaResponse.statusCode != 200) {
-      mySnackBar(context, "Failed to get sheet list");
-      // print("Failed to get sheet list");
+  void _onSavedRoutinesChanged() {
+    if (!mounted || _isLoading || _isSaving || routineList.isEmpty) return;
+    checkSavedRoutine().catchError((Object error) {
+      if (mounted) {
+        mySnackBar(context, "Could not check saved routine: $error");
+      }
+    });
+  }
+
+  // Match the generated faculty routine and its spreadsheet. Earlier
+  // snapshots did not record a spreadsheet URL, so keep recognizing them.
+  bool _matchesSavedRoutine(
+    SavedRoutine routine,
+    String title,
+    String sourceUrl,
+  ) {
+    final storedUrl = routine.sourceUrl?.trim() ?? '';
+    return routine.type.toLowerCase() == 'faculty' &&
+        routine.title.trim().toUpperCase() == title.toUpperCase() &&
+        (storedUrl.isEmpty || storedUrl == sourceUrl);
+  }
+
+  Future<void> checkSavedRoutine() async {
+    final title = "$initial's Routine";
+    final sourceUrl = _routineSourceUrl;
+
+    final savedRoutines = await _savedRoutineService.getSavedRoutines();
+    final isAlreadySaved = savedRoutines.any(
+      (routine) => _matchesSavedRoutine(routine, title, sourceUrl),
+    );
+
+    if (!mounted ||
+        title != "$initial's Routine" ||
+        sourceUrl != _routineSourceUrl) {
       return;
     }
 
-    final metaData = json.decode(metaResponse.body);
-    final sheets = metaData['sheets'];
+    setState(() => _isSaved = isAlreadySaved);
+  }
 
-    // 2. Loop through each sheet
-    try {
-      for (var sheet in sheets) {
-        String sheetName = sheet['properties']['title'];
+  // Convert the time header to an absolute, sortable start/end key.
+  // The same clock range has the same key on every weekday sheet.
+  int? _getTimeSlotKey(String header) {
+    final regex = RegExp(
+      r'\b(\d{1,2})[:.](\d{2})\s*(AM|PM)?\s*[-–—−]\s*(\d{1,2})[:.](\d{2})\s*(AM|PM)?\b',
+      caseSensitive: false,
+    );
 
-        if (validDays.contains(sheetName)) {
-          // print("Sheet: $sheetName");
+    final match = regex.firstMatch(header);
+    if (match == null) return null;
 
-          // 3. Read values from this sheet
-          final dataUrl =
-              "https://sheets.googleapis.com/v4/spreadsheets/$sheetId/values/$sheetName?key=$apiKey";
+    List<int> candidates(int hour, int minute, String? period) {
+      if (hour > 23 || minute > 59) return [];
 
-          final dataResponse = await http.get(Uri.parse(dataUrl));
+      if (period != null) {
+        if (hour < 1 || hour > 12) return [];
+        return [
+          (hour % 12) * 60 + minute + (period.toUpperCase() == 'PM' ? 720 : 0),
+        ];
+      }
 
-          if (dataResponse.statusCode != 200) {
-            print("Failed to read $sheetName");
-            continue;
-          }
+      if (hour == 0 || hour > 12) {
+        return [hour * 60 + minute];
+      }
 
-          final data = json.decode(dataResponse.body);
-          // print(data);
-          List rows = data['values'] ?? [];
-          if (timetable.isEmpty) {
-            timetable = ["Days", ...rows[1].sublist(3, rows[1].length - 1)];
-          }
-          print(timetable.length);
+      return [(hour % 12) * 60 + minute, (hour % 12) * 60 + minute + 720];
+    }
 
-          Map a = {};
+    final starts = candidates(
+      int.parse(match.group(1)!),
+      int.parse(match.group(2)!),
+      match.group(3),
+    );
+    final ends = candidates(
+      int.parse(match.group(4)!),
+      int.parse(match.group(5)!),
+      match.group(6),
+    );
 
-          for (int i = 0; i < rows.length; i++) {
-            // print("inside loop");
-            final row = rows[i] as List<dynamic>;
-            // print(row);
+    int? bestKey;
+    int bestScore = 999999;
 
-            for (int j = 0; j < row.length; j++) {
-              if (row[j].toString().contains(initial)) {
-                final value =
-                    row[j]
-                        .toString()
-                        .split(' ')
-                        .map((e) => e.trim())
-                        .where((e) => e.isNotEmpty)
-                        .toList();
-                // print(value);
-                final first = rows[i][1];
-                final second = rows[i][2];
-                final isEmpty =
-                    first.toString().isEmpty && second.toString().isEmpty;
+    for (final start in starts) {
+      for (final end in ends) {
+        final duration = end - start;
+        if (duration <= 0 || duration > 360) continue;
 
-                final text =
-                    isEmpty
-                        ? initial
-                        : "$first $second\n${value[0]}\n${value[1]}\n${value[2]}";
+        // Prefer daytime university hours if AM/PM is omitted.
+        final score = duration + (start >= 420 && end <= 1260 ? 0 : 1440);
 
-                final key =
-                    (sheetName == validDays[5] && j > 5) ? j - 1 : j - 2;
-
-                a[key] = text;
-              }
-            }
-          }
-
-          routineList[sheetName] = a;
-
-          // print(routineList);
+        if (score < bestScore) {
+          bestScore = score;
+          bestKey = start * 1440 + end;
         }
       }
-      timetable = timetable.map((e) => e.replaceAll('-', '-\n')).toList();
+    }
+
+    return bestKey;
+  }
+
+  Future<void> _readAllSheets() async {
+    if (_isLoading || _isSaving) return;
+
+    setState(() {
+      _isLoading = true;
+      _isSaved = false;
+      _routineSourceUrl = _linkController.text.trim();
+      initial = _initialController.text.trim().toUpperCase();
+      routineList = {};
+      timetable = [];
+    });
+
+    try {
+      final url = _routineSourceUrl;
+
+      final match = RegExp(r'/spreadsheets/d/([^/]+)').firstMatch(url);
+
+      if (match == null) {
+        throw Exception("Invalid Google Sheets link");
+      }
+
+      final sheetId = match.group(1)!;
+
+      // Get spreadsheet metadata.
+      final metaUrl = Uri.https(
+        'sheets.googleapis.com',
+        '/v4/spreadsheets/$sheetId',
+        {'key': apiKey},
+      );
+
+      final metaResponse = await http.get(metaUrl);
+
+      if (metaResponse.statusCode != 200) {
+        throw Exception("Failed to get sheet list");
+      }
+
+      final metaData = json.decode(metaResponse.body);
+      final sheets = metaData['sheets'] as List;
+
+      // Collect all distinct time ranges and all faculty classes per day.
+      final slotLabels = <int, String>{};
+      final breakSlots = <int>{};
+      final teachingSlots = <int>{};
+      final dayClasses = <String, Map<int, Set<String>>>{};
+
+      for (final sheet in sheets) {
+        final String sheetName = sheet['properties']['title'];
+
+        // Ignore non-routine sheets, such as "Teacher Day Off".
+        if (!validDays.contains(sheetName)) continue;
+
+        final classes = <int, Set<String>>{};
+        dayClasses[sheetName] = classes;
+
+        final dataUrl = Uri.https(
+          'sheets.googleapis.com',
+          '/v4/spreadsheets/$sheetId/values/$sheetName',
+          {'key': apiKey},
+        );
+
+        final dataResponse = await http.get(dataUrl);
+
+        if (dataResponse.statusCode != 200) {
+          throw Exception("Failed to read $sheetName");
+        }
+
+        final data = json.decode(dataResponse.body);
+        final List rows = data['values'] ?? [];
+
+        if (rows.length < 2) continue;
+
+        // Row 2 contains the time headers; columns D onward contain slots.
+        final headers = rows[1] as List;
+        final columnSlotMap = <int, int>{};
+
+        for (int j = 3; j < headers.length; j++) {
+          final header = headers[j].toString().trim();
+          final slotKey = _getTimeSlotKey(header);
+
+          if (slotKey == null) continue;
+
+          columnSlotMap[j] = slotKey;
+
+          slotLabels.putIfAbsent(
+            slotKey,
+            () => header.replaceAll(RegExp(r'\s*[-–—−]\s*'), '-\n'),
+          );
+        }
+
+        // Match classes using the header belonging to their own sheet.
+        for (int i = 2; i < rows.length; i++) {
+          final row = rows[i] as List;
+
+          if (row.length < 3) continue;
+
+          for (final entry in columnSlotMap.entries) {
+            final column = entry.key;
+            final slotKey = entry.value;
+
+            if (column >= row.length) continue;
+
+            final cell = row[column].toString().trim();
+            if (cell.isEmpty) continue;
+
+            if (cell.toUpperCase().replaceAll(RegExp(r'\s+'), '') == 'BREAK') {
+              breakSlots.add(slotKey);
+              continue;
+            }
+
+            // Accept CSE-4116, CSE -4116, CSE- 4116, CSE - 4116,
+            // and course codes without a hyphen. Preserve the full room name.
+            final courseMatch = RegExp(
+              r'^([A-Za-z]+)\s*[-–—−]?\s*(\d+[A-Za-z]?)\s+(\S+)(?:\s+([\s\S]+))?$',
+              caseSensitive: false,
+            ).firstMatch(cell);
+
+            if (courseMatch == null) continue;
+
+            teachingSlots.add(slotKey);
+
+            final batch = row[1].toString().trim();
+            final section = row[2].toString().trim();
+
+            final courseCode =
+                "${courseMatch.group(1)!.toUpperCase()}-${courseMatch.group(2)!}";
+            final faculty = courseMatch.group(3)!;
+            final room = (courseMatch.group(4) ?? '').trim();
+
+            // Exact faculty matching, including comma/slash-separated initials.
+            final facultyInitials = faculty.toUpperCase().split(
+              RegExp(r'[,/&+]+'),
+            );
+            if (!facultyInitials.contains(initial)) continue;
+
+            final text = "$batch $section\n$courseCode\n$faculty\n$room";
+
+            classes.putIfAbsent(slotKey, () => <String>{}).add(text);
+          }
+        }
+      }
+
+      // Keep the shared break column, but do not add a separate longer
+      // Friday-only break if it contains another day's actual teaching slot.
+      // Never remove a slot that contains a real class on any day.
+      final sortedSlots =
+          slotLabels.keys.where((slot) {
+              if (!breakSlots.contains(slot) || teachingSlots.contains(slot)) {
+                return true;
+              }
+
+              final start = slot ~/ 1440;
+              final end = slot % 1440;
+
+              return !teachingSlots.any((other) {
+                if (other == slot) return false;
+                return other ~/ 1440 >= start && other % 1440 <= end;
+              });
+            }).toList()
+            ..sort();
+
+      if (sortedSlots.isEmpty) {
+        throw Exception("No valid time slots found");
+      }
+
+      if (!mounted) return;
+
+      timetable = ["Days", ...sortedSlots.map((slot) => slotLabels[slot]!)];
+
+      // Translate time keys into the DataTable's final column indexes.
+      for (final day in validDays) {
+        final classes = dayClasses[day];
+        if (classes == null) continue;
+
+        final mappedClasses = <int, String>{};
+
+        for (int i = 0; i < sortedSlots.length; i++) {
+          final entries = classes[sortedSlots[i]];
+
+          if (entries != null && entries.isNotEmpty) {
+            mappedClasses[i + 1] = entries.join('\n\n');
+          }
+        }
+
+        routineList[day] = mappedClasses;
+      }
+      await checkSavedRoutine();
     } catch (e) {
-      setState(() => _isLoading = false);
-      mySnackBar(context, e.toString());
+      if (mounted) {
+        mySnackBar(context, e.toString());
+      }
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -274,6 +488,8 @@ class _FacultyRoutinePageState extends State<FacultyRoutinePage> {
                               ElevatedButton(
                                 onPressed: () {
                                   if (_formKey.currentState!.validate()) {
+                                    FocusManager.instance.primaryFocus
+                                        ?.unfocus();
                                     _readAllSheets();
                                   }
                                 },
@@ -310,36 +526,61 @@ class _FacultyRoutinePageState extends State<FacultyRoutinePage> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            ElevatedButton.icon(
-                              icon: const Icon(Icons.save_alt_outlined),
-                              label: const Text(
-                                "Image",
-                                style: TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.blueGrey,
-                                foregroundColor: Colors.white,
-                                minimumSize: Size(120, 40),
+                            IconButton(
+                              icon: const Icon(Icons.save_alt_rounded),
+                              style: IconButton.styleFrom(
+                                foregroundColor: Colors.blueGrey,
+                                backgroundColor: const Color.fromARGB(
+                                  255,
+                                  228,
+                                  228,
+                                  238,
+                                ),
                               ),
 
                               onPressed: () async {
                                 await saveImageToGallery();
                               },
                             ),
-                            const SizedBox(width: 20),
-                            ElevatedButton.icon(
+                            const SizedBox(width: 10),
+                            IconButton(
                               icon: const Icon(Icons.picture_as_pdf_outlined),
-                              label: const Text(
-                                "PDF",
-                                style: TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                              style: ElevatedButton.styleFrom(
+                              style: IconButton.styleFrom(
                                 foregroundColor: Colors.blueGrey,
-                                minimumSize: Size(120, 40),
+                                backgroundColor: const Color.fromARGB(
+                                  255,
+                                  228,
+                                  228,
+                                  238,
+                                ),
                               ),
                               onPressed: () async {
                                 await savePdf();
                               },
+                            ),
+                            const SizedBox(width: 10),
+                            IconButton(
+                              onPressed:
+                                  _isLoading || _isSaving ? null : saveRoutine,
+                              icon: Icon(
+                                _isSaved
+                                    ? Icons.bookmark
+                                    : Icons.bookmark_border,
+                              ),
+
+                              style: IconButton.styleFrom(
+                                backgroundColor:
+                                    _isSaved
+                                        ? Colors.blueGrey
+                                        : const Color.fromARGB(
+                                          255,
+                                          228,
+                                          228,
+                                          238,
+                                        ),
+                                foregroundColor:
+                                    _isSaved ? Colors.white : Colors.blueGrey,
+                              ),
                             ),
                           ],
                         ),
@@ -372,7 +613,7 @@ class _FacultyRoutinePageState extends State<FacultyRoutinePage> {
       });
 
       if (mounted) {
-        myAlertdialog(context, "Image Downloaded");
+        successAlertdialog(context, "Image Downloaded");
       }
     } catch (e) {
       if (mounted) {
@@ -402,6 +643,71 @@ class _FacultyRoutinePageState extends State<FacultyRoutinePage> {
     );
     await file.writeAsBytes(await pdf.save());
     setState(() => _isDownloading = false);
-    myAlertdialog(context, "PDF Downloaded");
+    successAlertdialog(context, "PDF Downloaded");
+  }
+
+  // Tapping the same button again removes the locally saved snapshot.
+  Future<void> saveRoutine() async {
+    if (_isLoading || _isSaving || routineList.isEmpty) return;
+
+    setState(() => _isSaving = true);
+
+    final title = "$initial's Routine";
+    final sourceUrl = _routineSourceUrl;
+
+    try {
+      // Read current storage rather than relying on a possibly stale icon.
+      final savedRoutines = await _savedRoutineService.getSavedRoutines();
+
+      final existing =
+          savedRoutines
+              .where(
+                (routine) => _matchesSavedRoutine(routine, title, sourceUrl),
+              )
+              .toList();
+
+      final bool nowSaved;
+
+      if (existing.isNotEmpty) {
+        // Remove the matching snapshot(s), including legacy duplicates.
+        for (final routine in existing) {
+          await _savedRoutineService.deleteRoutine(routine.id);
+        }
+        nowSaved = false;
+      } else {
+        await _savedRoutineService.saveRoutine(
+          title: title,
+          type: 'faculty',
+          timetable: timetable,
+          routineList: routineList,
+          sourceUrl: sourceUrl,
+        );
+        nowSaved = true;
+      }
+
+      if (!mounted) return;
+
+      setState(() => _isSaved = nowSaved);
+      if (nowSaved) {
+        successAlertdialog(context, "Routine saved!!");
+      } else {
+        dangerAlertdialog(context, "Routine unsaved!!");
+      }
+    } catch (error) {
+      if (!mounted) return;
+
+      mySnackBar(context, "Could not update saved routine: $error");
+
+      // Recheck storage if one of the operations failed.
+      try {
+        await checkSavedRoutine();
+      } catch (_) {
+        // Keep the last known button state if local storage is unavailable.
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
   }
 }
